@@ -1,0 +1,6 @@
+{
+  "name": "AssetVault MCP",
+  "description": "Remote Streamable HTTP MCP server for storing large binary assets and streaming base64 chunks to Claude.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

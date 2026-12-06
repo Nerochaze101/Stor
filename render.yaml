@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: asset-vault-mcp
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MAX_UPLOAD_MB
+        value: "100"
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: MCP_SECRET
+        sync: false
+      - key: BUCKET_NAME
+        sync: false
+      - key: GCS_CREDENTIALS_JSON
+        sync: false
+      # Optional: if using a Render Persistent Disk instead of GCS (requires Starter+ plan):
+      # - key: DATA_DIR
+      #   value: /var/data
+    # disk:
+    #   name: asset-vault-data
+    #   mountPath: /var/data
+    #   sizeGB: 10
