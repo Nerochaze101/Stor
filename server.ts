@@ -52,6 +52,7 @@ export async function startServer(): Promise<void> {
 
   const store = new AssetStore();
   await store.init();
+  await store.getActiveRules();
   const uploadManager = new McpUploadManager(maxUploadMb);
 
   const artifactUploadDir = path.join(os.tmpdir(), 'asset-store-artifact-uploads');
@@ -86,6 +87,7 @@ export async function startServer(): Promise<void> {
       return;
     }
 
+    await store.getActiveRules();
     const mcpServer = createMcpServer(store, uploadManager);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

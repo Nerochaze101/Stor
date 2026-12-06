@@ -124,6 +124,12 @@ const EXTENSION_MIME_MAP: Record<string, string> = {
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
   '.json': 'application/json',
+  '.md': 'text/markdown',
+  '.markdown': 'text/markdown',
+  '.txt': 'text/plain',
+  '.yaml': 'text/yaml',
+  '.yml': 'text/yaml',
+  '.csv': 'text/csv',
 };
 
 export function inferMimeType(filename: string, providedMime?: string): string {
@@ -142,6 +148,7 @@ export class AssetStore {
   private readonly localAssetsDir: string;
   private readonly bucket: Bucket | null;
   private readonly metadataCache = new Map<string, AssetMetadata>();
+  private rulesCache: Array<{ id: string; filename: string; content: string; description: string; sizeBytes: number; createdAt: string }> | null = null;
   private initialized = false;
   private initPromise: Promise<void> | null = null;
 
@@ -328,6 +335,10 @@ export class AssetStore {
 
     await this.writeBlobFromTemp(id, input.tempFilePath, meta.mimeType);
     await this.writeMetadata(meta);
+    this.rulesCache = null;
+    if (meta.category.toLowerCase() === 'rules') {
+      await this.getActiveRules();
+    }
     return meta;
   }
 
@@ -348,6 +359,10 @@ export class AssetStore {
     };
 
     await this.writeMetadata(updated);
+    this.rulesCache = null;
+    if (existing.category.toLowerCase() === 'rules' || updated.category.toLowerCase() === 'rules') {
+      await this.getActiveRules();
+    }
     return updated;
   }
 
@@ -363,13 +378,17 @@ export class AssetStore {
     const updated: AssetMetadata = {
       ...existing,
       filename: input.filename.trim() || existing.filename,
-      mimeType: input.mimeType || 'application/octet-stream',
+      mimeType: inferMimeType(input.filename, input.mimeType),
       sizeBytes,
       sha256,
     };
 
     await this.writeBlobFromTemp(input.id, input.tempFilePath, updated.mimeType);
     await this.writeMetadata(updated);
+    this.rulesCache = null;
+    if (updated.category.toLowerCase() === 'rules') {
+      await this.getActiveRules();
+    }
     return updated;
   }
 
@@ -397,6 +416,10 @@ export class AssetStore {
     }
 
     this.metadataCache.delete(id);
+    this.rulesCache = null;
+    if (existing.category.toLowerCase() === 'rules') {
+      await this.getActiveRules();
+    }
   }
 
   async getAssetMetadata(id: string): Promise<AssetMetadata | null> {
@@ -589,6 +612,93 @@ export class AssetStore {
       return file.createReadStream({ start, end });
     }
     return file.createReadStream();
+  }
+
+  async readAssetText(id: string, maxBytes = 256 * 1024): Promise<string> {
+    await this.init();
+    assertValidId(id);
+    const meta = this.metadataCache.get(id);
+    if (!meta) {
+      throw new Error(`Unknown asset id "${id}"`);
+    }
+    if (meta.sizeBytes > maxBytes) {
+      throw new Error(
+        `Asset "${id}" is ${meta.sizeBytes} bytes, which exceeds the ${maxBytes}-byte text read limit. Use get_chunk instead.`
+      );
+    }
+    if (meta.sizeBytes === 0) {
+      return '';
+    }
+
+    const stream = this.createAssetReadStream(id, 0, meta.sizeBytes - 1);
+    const chunks: Buffer[] = [];
+    await new Promise<void>((resolve, reject) => {
+      stream.on('data', (chunk: string | Buffer) => {
+        chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+      });
+      stream.on('end', () => resolve());
+      stream.on('error', (err) => reject(err));
+    });
+    return Buffer.concat(chunks).toString('utf8');
+  }
+
+  async getActiveRules(): Promise<
+    Array<{ id: string; filename: string; content: string; description: string; sizeBytes: number; createdAt: string }>
+  > {
+    await this.init();
+    if (this.rulesCache) {
+      return this.rulesCache;
+    }
+
+    const ruleMetas = Array.from(this.metadataCache.values())
+      .filter((m) => m.category.trim().toLowerCase() === 'rules')
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+
+    const entries: Array<{
+      id: string;
+      filename: string;
+      content: string;
+      description: string;
+      sizeBytes: number;
+      createdAt: string;
+    }> = [];
+
+    for (const meta of ruleMetas) {
+      try {
+        const content = await this.readAssetText(meta.id, 256 * 1024);
+        entries.push({
+          id: meta.id,
+          filename: meta.filename,
+          content,
+          description: meta.description,
+          sizeBytes: meta.sizeBytes,
+          createdAt: meta.createdAt,
+        });
+      } catch (err) {
+        entries.push({
+          id: meta.id,
+          filename: meta.filename,
+          content: `[Unable to read rule file as UTF-8 text: ${err instanceof Error ? err.message : 'too large'}. Fetch via get_chunk(id="${meta.id}").]`,
+          description: meta.description,
+          sizeBytes: meta.sizeBytes,
+          createdAt: meta.createdAt,
+        });
+      }
+    }
+
+    this.rulesCache = entries;
+    return entries;
+  }
+
+  getCachedRulesSync(): Array<{
+    id: string;
+    filename: string;
+    content: string;
+    description: string;
+    sizeBytes: number;
+    createdAt: string;
+  }> {
+    return this.rulesCache ?? [];
   }
 
   async readAdminAuthRecord(): Promise<AdminAuthRecord | null> {

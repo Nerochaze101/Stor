@@ -119,6 +119,15 @@ Because custom MCP connectors and browser-based Claude artifacts may not send cu
 
 ---
 
+## Project Rules for Claude
+
+1. Open `/admin` and use the **AI Rules for Claude** panel to either upload a rules file (`.md`, `.txt`, `.json`, `.yaml`) or paste and save your rules directly.
+2. Any asset saved with category `rules` is automatically:
+   - Embedded directly in the MCP server's `instructions` sent to Claude on connection.
+   - Returned in plain UTF-8 text by the `get_rules` MCP tool (which Claude is instructed to call first).
+
+---
+
 ## Sending Generated Videos Back to the Admin Dashboard
 
 When Claude (or a web page created in Claude) generates a video (`.mp4`, `.webm`, `.mov`), it can send the video back in two ways so it appears in `/admin` ready to play:

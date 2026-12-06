@@ -179,6 +179,17 @@ export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPagePro
         <div className="mt-6 divide-y divide-slate-100">
           <div className="py-4 first:pt-0">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h3 className="font-mono text-sm font-semibold text-slate-900">get_rules · get_text_asset</h3>
+              <span className="text-xs text-slate-500">Enforced project rules &amp; plain-text reader</span>
+            </div>
+            <p className="mt-1.5 text-sm text-slate-600">
+              Delivers active project rules (and embeds them in MCP server instructions) so Claude follows your exact
+              guidelines before generating scenes or videos.
+            </p>
+          </div>
+
+          <div className="py-4">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h3 className="font-mono text-sm font-semibold text-slate-900">list_assets</h3>
               <span className="text-xs text-slate-500">
                 category · tag · search · limit (default 50) · cursor

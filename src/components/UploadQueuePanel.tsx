@@ -3,7 +3,7 @@ import { CheckCircle2, FileUp, RotateCcw, Upload, X, AlertCircle } from 'lucide-
 import type { AssetItem, QueuedUpload } from '../types';
 import { formatBytes, suggestCategory, uploadWithProgress } from '../utils/format';
 
-const CATEGORY_SUGGESTIONS = ['video', 'character', 'prop', 'environment', 'audio', 'texture', 'general'];
+const CATEGORY_SUGGESTIONS = ['rules', 'video', 'character', 'prop', 'environment', 'audio', 'texture', 'general'];
 
 interface UploadQueuePanelProps {
   token: string;

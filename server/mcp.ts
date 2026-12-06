@@ -19,17 +19,89 @@ function logToolCall(tool: string, id: string | null, index: number | null, star
   );
 }
 
+function buildServerInstructions(store: AssetStore): string {
+  const rules = store.getCachedRulesSync();
+  const lines = [
+    'MANDATORY WORKFLOW:',
+    '1. Always call get_rules first before planning, generating code, composing scenes, or rendering videos, and strictly follow every project rule returned.',
+    '2. Use list_assets, get_asset_info, get_text_asset, and get_chunk (768 KiB base64 chunks) to inspect and retrieve stored assets.',
+    '3. Whenever you generate a video, send it back to the Admin Dashboard using start_upload -> upload_chunk -> finish_upload (or save_asset for small files, or POST /mcp/upload from a browser app) with category "video".',
+  ];
+
+  if (rules.length > 0) {
+    lines.push('', 'ACTIVE PROJECT RULES (YOU MUST FOLLOW THESE STRICTLY):');
+    let budget = 16000;
+    for (const rule of rules) {
+      const header = `\n--- ${rule.filename} (id: ${rule.id}) ---\n`;
+      const body = rule.content.slice(0, Math.max(0, budget - header.length));
+      if (!body) break;
+      lines.push(header + body);
+      budget -= header.length + body.length;
+      if (budget <= 0) break;
+    }
+  }
+
+  return lines.join('\n');
+}
+
 export function createMcpServer(store: AssetStore, uploadManager: McpUploadManager): McpServer {
-  const server = new McpServer({
-    name: 'asset-store-mcp',
-    version: '1.0.0',
-  });
+  const server = new McpServer(
+    {
+      name: 'asset-store-mcp',
+      version: '1.0.0',
+    },
+    {
+      instructions: buildServerInstructions(store),
+    }
+  );
+
+  server.registerTool(
+    'get_rules',
+    {
+      description:
+        'REQUIRED FIRST CALL: Fetch all active project rules and instructions uploaded by the admin (category="rules"). You MUST read and strictly follow every rule returned before generating scenes, code, or videos.',
+      inputSchema: {},
+      annotations: {
+        readOnlyHint: true,
+      },
+    },
+    async () => {
+      const start = performance.now();
+      try {
+        const rules = await store.getActiveRules();
+        logToolCall('get_rules', null, null, start, true);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                rulesCount: rules.length,
+                enforced: true,
+                rules,
+                instruction:
+                  rules.length > 0
+                    ? 'Strictly follow every rule above throughout this task.'
+                    : 'No rules file uploaded yet. Follow the user prompt directly.',
+              }),
+            },
+          ],
+        };
+      } catch (err) {
+        logToolCall('get_rules', null, null, start, false);
+        const message = err instanceof Error ? err.message : 'Failed to load rules';
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify({ error: message }) }],
+        };
+      }
+    }
+  );
 
   server.registerTool(
     'list_assets',
     {
       description:
-        'List stored binary assets with optional filtering by category, tag, or search query, and cursor pagination. Returns plain JSON.',
+        'List stored binary assets with optional filtering by category, tag, or search query, and cursor pagination. Always call get_rules first so you follow all project rules. Returns plain JSON.',
       inputSchema: {
         category: z.string().optional().describe('Filter by exact category name (case-insensitive)'),
         tag: z.string().optional().describe('Filter by exact tag (case-insensitive)'),
@@ -97,6 +169,56 @@ export function createMcpServer(store: AssetStore, uploadManager: McpUploadManag
       } catch (err) {
         logToolCall('get_asset_info', id, null, start, false);
         const message = err instanceof Error ? err.message : 'Failed to fetch asset metadata';
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify({ error: message }) }],
+        };
+      }
+    }
+  );
+
+  server.registerTool(
+    'get_text_asset',
+    {
+      description:
+        'Read a small UTF-8 text asset (such as .md, .txt, .json, .yaml rules or configs up to 256 KiB) directly as plain text without base64 decoding.',
+      inputSchema: {
+        id: z.string().min(1).describe('URL-safe asset id'),
+      },
+      annotations: {
+        readOnlyHint: true,
+      },
+    },
+    async ({ id }) => {
+      const start = performance.now();
+      try {
+        const meta = await store.getAssetMetadata(id);
+        if (!meta) {
+          logToolCall('get_text_asset', id, null, start, false);
+          return {
+            isError: true,
+            content: [{ type: 'text', text: JSON.stringify({ error: `Unknown asset id "${id}"` }) }],
+          };
+        }
+        const text = await store.readAssetText(id, 256 * 1024);
+        logToolCall('get_text_asset', id, null, start, true);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                id: meta.id,
+                filename: meta.filename,
+                mimeType: meta.mimeType,
+                sizeBytes: meta.sizeBytes,
+                text,
+              }),
+            },
+          ],
+        };
+      } catch (err) {
+        logToolCall('get_text_asset', id, null, start, false);
+        const message = err instanceof Error ? err.message : 'Failed to read text asset';
         return {
           isError: true,
           content: [{ type: 'text', text: JSON.stringify({ error: message }) }],

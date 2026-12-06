@@ -5,6 +5,7 @@ import { formatBytes, formatDate, isVideoAsset } from '../utils/format';
 import { AdminAuthGate } from './AdminAuthGate';
 import { DeleteConfirmModal, EditMetadataModal, ReplaceFileModal } from './AssetModals';
 import { UploadQueuePanel } from './UploadQueuePanel';
+import { RulesPanel } from './RulesPanel';
 import { VideoPlayerModal } from './VideoPlayerModal';
 
 interface AdminPageProps {
@@ -29,6 +30,7 @@ export function AdminPage({ token, onTokenChange }: AdminPageProps) {
   const [editingAsset, setEditingAsset] = useState<AssetItem | null>(null);
   const [replacingAsset, setReplacingAsset] = useState<AssetItem | null>(null);
   const [deletingAsset, setDeletingAsset] = useState<AssetItem | null>(null);
+  const [rulesRefreshTick, setRulesRefreshTick] = useState(0);
 
   const fetchAuthStatus = useCallback(async () => {
     setAuthError(null);
@@ -212,6 +214,15 @@ export function AdminPage({ token, onTokenChange }: AdminPageProps) {
         token={token}
         maxUploadMb={maxUploadMb}
         onUploaded={() => {
+          fetchAssets();
+          setRulesRefreshTick((t) => t + 1);
+        }}
+      />
+
+      <RulesPanel
+        token={token}
+        refreshTrigger={rulesRefreshTick}
+        onRulesChanged={() => {
           fetchAssets();
         }}
       />

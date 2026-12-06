@@ -24,6 +24,12 @@ export function suggestCategory(file: File): string {
   const mime = file.type.toLowerCase();
 
   if (
+    /(rule|instruction|guideline|prompt)/.test(name) ||
+    /\.(md|markdown|txt)$/.test(name)
+  ) {
+    return 'rules';
+  }
+  if (
     mime.startsWith('video/') ||
     /\.(mp4|webm|mov|m4v|ogv)$/.test(name)
   ) {

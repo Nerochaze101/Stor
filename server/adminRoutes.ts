@@ -365,6 +365,78 @@ export function createAdminRouter(store: AssetStore, maxUploadMb: number): Route
     }
   );
 
+  router.get('/rules', requireAdminAuth, async (_req: Request, res: Response) => {
+    try {
+      const rules = await store.getActiveRules();
+      res.json({ rules });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load rules' });
+    }
+  });
+
+  router.put('/rules', requireAdminAuth, async (req: Request, res: Response) => {
+    const content = typeof req.body?.content === 'string' ? req.body.content : '';
+    const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+    const filename =
+      typeof req.body?.filename === 'string' && req.body.filename.trim()
+        ? path.basename(req.body.filename.trim())
+        : 'rules.md';
+    const description =
+      typeof req.body?.description === 'string'
+        ? req.body.description.trim()
+        : 'Active AI rules enforced via MCP server instructions and get_rules';
+
+    if (!content.trim()) {
+      res.status(400).json({ error: 'Rules content cannot be empty' });
+      return;
+    }
+    if (Buffer.byteLength(content, 'utf8') > 256 * 1024) {
+      res.status(413).json({ error: 'Inline rules editor supports up to 256 KB; upload larger files via Upload Assets.' });
+      return;
+    }
+
+    const tempFile = path.join(uploadTempDir, `${crypto.randomUUID()}.rules.md`);
+    try {
+      await fs.promises.writeFile(tempFile, content, 'utf8');
+
+      let saved;
+      if (id) {
+        const existing = await store.getAssetMetadata(id);
+        if (existing) {
+          saved = await store.replaceAssetFile({
+            id,
+            tempFilePath: tempFile,
+            filename,
+            mimeType: 'text/markdown',
+          });
+          saved = await store.updateMetadata(id, {
+            filename,
+            category: 'rules',
+            description,
+          });
+        }
+      }
+
+      if (!saved) {
+        saved = await store.createAsset({
+          tempFilePath: tempFile,
+          filename,
+          mimeType: 'text/markdown',
+          category: 'rules',
+          tags: ['ai-rules'],
+          description,
+        });
+      }
+
+      const rules = await store.getActiveRules();
+      res.json({ rule: saved, rules });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to save rules' });
+    } finally {
+      await cleanupTempFile(tempFile);
+    }
+  });
+
   router.delete('/assets/:id', requireAdminAuth, async (req: Request, res: Response) => {
     try {
       const id = String(req.params.id ?? '');
