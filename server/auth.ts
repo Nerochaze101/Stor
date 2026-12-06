@@ -128,3 +128,54 @@ export function requireAdminAuth(req: Request, res: Response, next: NextFunction
   }
   next();
 }
+
+interface StreamTokenPayload {
+  sub: 'stream';
+  assetId: string;
+  exp: number;
+}
+
+const STREAM_TOKEN_TTL_MS = 30 * 60 * 1000;
+
+export function issueStreamToken(assetId: string): string {
+  const payload: StreamTokenPayload = {
+    sub: 'stream',
+    assetId,
+    exp: Date.now() + STREAM_TOKEN_TTL_MS,
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_KEY)
+    .update(encodedPayload)
+    .digest('base64url');
+  return `${encodedPayload}.${sig}`;
+}
+
+export function verifyStreamToken(token: string, expectedAssetId: string): boolean {
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [encodedPayload, sig] = parts;
+  if (!encodedPayload || !sig) return false;
+
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_KEY)
+    .update(encodedPayload)
+    .digest('base64url');
+
+  if (!constantTimeStringEqual(sig, expectedSig)) {
+    return false;
+  }
+
+  try {
+    const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as StreamTokenPayload;
+    return (
+      payload.sub === 'stream' &&
+      payload.assetId === expectedAssetId &&
+      typeof payload.exp === 'number' &&
+      payload.exp > Date.now()
+    );
+  } catch {
+    return false;
+  }
+}
+

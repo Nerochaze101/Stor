@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { AssetStore } from './storage.ts';
 import { computeChunkCount } from './types.ts';
+import type { McpUploadManager } from './uploadSessions.ts';
 
 function logToolCall(tool: string, id: string | null, index: number | null, startTimeMs: number, ok: boolean): void {
   const durationMs = Math.round((performance.now() - startTimeMs) * 100) / 100;
@@ -18,7 +19,7 @@ function logToolCall(tool: string, id: string | null, index: number | null, star
   );
 }
 
-export function createMcpServer(store: AssetStore): McpServer {
+export function createMcpServer(store: AssetStore, uploadManager: McpUploadManager): McpServer {
   const server = new McpServer({
     name: 'asset-store-mcp',
     version: '1.0.0',
@@ -128,6 +129,165 @@ export function createMcpServer(store: AssetStore): McpServer {
       } catch (err) {
         logToolCall('get_chunk', id, index, start, false);
         const message = err instanceof Error ? err.message : 'Failed to read chunk';
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify({ error: message }) }],
+        };
+      }
+    }
+  );
+
+  server.registerTool(
+    'start_upload',
+    {
+      description:
+        'Start a chunked upload session to store a generated video or binary asset back into the Admin Dashboard. Follow with upload_chunk (up to 768 KiB raw bytes per chunk) and finish_upload.',
+      inputSchema: {
+        filename: z.string().min(1).describe('Target filename, e.g. rendered-scene.mp4 or animation.webm'),
+        mimeType: z.string().optional().describe('MIME type such as video/mp4 or video/webm'),
+        category: z.string().optional().describe('Asset category (defaults to "video" for video files)'),
+        tags: z.array(z.string()).optional().describe('Optional tags such as ["claude-render", "mp4"]'),
+        description: z.string().optional().describe('Optional description shown in the admin dashboard'),
+        totalChunks: z.number().int().min(1).optional().describe('Optional expected number of chunks'),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
+    },
+    async ({ filename, mimeType, category, tags, description, totalChunks }) => {
+      const start = performance.now();
+      try {
+        const session = await uploadManager.startUpload({
+          filename,
+          mimeType,
+          category,
+          tags,
+          description,
+          totalChunks,
+        });
+        logToolCall('start_upload', session.uploadId, null, start, true);
+        return {
+          content: [{ type: 'text', text: JSON.stringify(session) }],
+        };
+      } catch (err) {
+        logToolCall('start_upload', null, null, start, false);
+        const message = err instanceof Error ? err.message : 'Failed to start upload';
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify({ error: message }) }],
+        };
+      }
+    }
+  );
+
+  server.registerTool(
+    'upload_chunk',
+    {
+      description:
+        'Upload one base64-encoded chunk for an active uploadId created by start_upload. Index starts at 0.',
+      inputSchema: {
+        uploadId: z.string().min(1).describe('Upload session ID returned by start_upload'),
+        index: z.number().int().min(0).describe('Zero-based chunk index'),
+        base64: z.string().describe('Base64-encoded raw bytes for this chunk'),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+    },
+    async ({ uploadId, index, base64 }) => {
+      const start = performance.now();
+      try {
+        const res = await uploadManager.appendChunk(uploadId, index, base64);
+        logToolCall('upload_chunk', uploadId, index, start, true);
+        return {
+          content: [{ type: 'text', text: JSON.stringify(res) }],
+        };
+      } catch (err) {
+        logToolCall('upload_chunk', uploadId, index, start, false);
+        const message = err instanceof Error ? err.message : 'Failed to upload chunk';
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify({ error: message }) }],
+        };
+      }
+    }
+  );
+
+  server.registerTool(
+    'finish_upload',
+    {
+      description:
+        'Assemble uploaded chunks and save the completed video/asset into storage so it appears in the Admin Dashboard.',
+      inputSchema: {
+        uploadId: z.string().min(1).describe('Upload session ID returned by start_upload'),
+        expectedSha256: z.string().optional().describe('Optional hex SHA-256 checksum to verify before saving'),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
+    },
+    async ({ uploadId, expectedSha256 }) => {
+      const start = performance.now();
+      try {
+        const created = await uploadManager.finishUpload(store, uploadId, expectedSha256);
+        logToolCall('finish_upload', created.id, null, start, true);
+        return {
+          content: [{ type: 'text', text: JSON.stringify(created) }],
+        };
+      } catch (err) {
+        logToolCall('finish_upload', uploadId, null, start, false);
+        const message = err instanceof Error ? err.message : 'Failed to finalize upload';
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify({ error: message }) }],
+        };
+      }
+    }
+  );
+
+  server.registerTool(
+    'save_asset',
+    {
+      description:
+        'Save a small video or asset (under ~2 MB) in a single call from base64 data. For larger videos, use start_upload -> upload_chunk -> finish_upload.',
+      inputSchema: {
+        filename: z.string().min(1).describe('Target filename, e.g. clip.mp4 or preview.webm'),
+        base64: z.string().min(1).describe('Base64-encoded file bytes'),
+        mimeType: z.string().optional().describe('MIME type such as video/mp4 or video/webm'),
+        category: z.string().optional().describe('Asset category (defaults to "video" for video files)'),
+        tags: z.array(z.string()).optional().describe('Optional tags'),
+        description: z.string().optional().describe('Optional description'),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
+    },
+    async ({ filename, base64, mimeType, category, tags, description }) => {
+      const start = performance.now();
+      try {
+        const created = await uploadManager.saveDirectBase64(store, {
+          filename,
+          base64,
+          mimeType,
+          category,
+          tags,
+          description,
+        });
+        logToolCall('save_asset', created.id, null, start, true);
+        return {
+          content: [{ type: 'text', text: JSON.stringify(created) }],
+        };
+      } catch (err) {
+        logToolCall('save_asset', null, null, start, false);
+        const message = err instanceof Error ? err.message : 'Failed to save asset';
         return {
           isError: true,
           content: [{ type: 'text', text: JSON.stringify({ error: message }) }],

@@ -119,6 +119,20 @@ Because custom MCP connectors and browser-based Claude artifacts may not send cu
 
 ---
 
+## Sending Generated Videos Back to the Admin Dashboard
+
+When Claude (or a web page created in Claude) generates a video (`.mp4`, `.webm`, `.mov`), it can send the video back in two ways so it appears in `/admin` ready to play:
+
+1. **Via MCP Tools (chunked or single-shot)**:
+   - For videos over ~2 MB: call `start_upload({ filename, mimeType, category: "video", tags, description })`, then send 768 KiB base64 chunks with `upload_chunk({ uploadId, index, base64 })`, then `finish_upload({ uploadId })`.
+   - For smaller clips: call `save_asset({ filename, base64, mimeType, category: "video" })`.
+2. **Direct HTTP Upload from a Claude Web Page (`FormData`)**:
+   - `POST https://YOUR-APP-URL/mcp/upload` (or `POST https://YOUR-APP-URL/mcp/<MCP_SECRET>/upload` when `MCP_SECRET` is set) with multipart `file` plus optional `category`, `tags`, `description`.
+
+Any uploaded video appears under **Videos Ready to Play** in `/admin` with an inline HTML5 Range-streaming video player and download button.
+
+---
+
 ## Uploading Files from a Phone
 
 1. Open `https://YOUR-CLOUD-RUN-URL/admin` in your mobile browser (Safari or Chrome).

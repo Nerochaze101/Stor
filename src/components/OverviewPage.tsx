@@ -170,8 +170,10 @@ export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPagePro
 
       <section id="tools" className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between">
-          <h2 className="text-xl font-semibold text-slate-900">MCP Read-Only Tools</h2>
-          <p className="text-xs text-slate-500">All tools return plain JSON text with readOnlyHint enabled</p>
+          <h2 className="text-xl font-semibold text-slate-900">MCP Tools</h2>
+          <p className="text-xs text-slate-500">
+            Read-only asset streaming plus chunked upload tools to send videos back to Admin
+          </p>
         </div>
 
         <div className="mt-6 divide-y divide-slate-100">
@@ -198,7 +200,7 @@ export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPagePro
             </p>
           </div>
 
-          <div className="py-4 last:pb-0">
+          <div className="py-4">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h3 className="font-mono text-sm font-semibold text-slate-900">get_chunk</h3>
               <span className="text-xs text-slate-500">id · index (0-based integer)</span>
@@ -206,6 +208,32 @@ export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPagePro
             <p className="mt-1.5 text-sm text-slate-600">
               Reads a 786,432-byte range directly from storage and returns base64 text (~1 MiB per response) for
               browser-side reassembly.
+            </p>
+          </div>
+
+          <div className="py-4">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h3 className="font-mono text-sm font-semibold text-slate-900">
+                start_upload · upload_chunk · finish_upload
+              </h3>
+              <span className="text-xs text-slate-500">filename · mimeType · category · tags · description</span>
+            </div>
+            <p className="mt-1.5 text-sm text-slate-600">
+              Uploads generated videos or large files from Claude back into storage in chunks so they appear in the
+              Admin Dashboard ready to play.
+            </p>
+          </div>
+
+          <div className="py-4 last:pb-0">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h3 className="font-mono text-sm font-semibold text-slate-900">
+                save_asset / POST /mcp/upload
+              </h3>
+              <span className="text-xs text-slate-500">Single-call base64 or multipart FormData video upload</span>
+            </div>
+            <p className="mt-1.5 text-sm text-slate-600">
+              Saves smaller videos in one MCP tool call via base64, or accepts direct multipart video uploads from a
+              Claude-generated web page.
             </p>
           </div>
         </div>

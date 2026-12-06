@@ -24,6 +24,12 @@ export function suggestCategory(file: File): string {
   const mime = file.type.toLowerCase();
 
   if (
+    mime.startsWith('video/') ||
+    /\.(mp4|webm|mov|m4v|ogv)$/.test(name)
+  ) {
+    return 'video';
+  }
+  if (
     mime.startsWith('audio/') ||
     /\.(mp3|wav|ogg|flac|aac|m4a|opus)$/.test(name)
   ) {
@@ -45,6 +51,12 @@ export function suggestCategory(file: File): string {
     return 'prop';
   }
   return 'general';
+}
+
+export function isVideoAsset(asset: { filename: string; mimeType: string; category?: string }): boolean {
+  const mime = asset.mimeType.toLowerCase();
+  const name = asset.filename.toLowerCase();
+  return mime.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv)$/.test(name);
 }
 
 export interface UploadRequestOptions {

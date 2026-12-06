@@ -103,6 +103,38 @@ async function hashAndSizeFile(filePath: string): Promise<{ sha256: string; size
   };
 }
 
+const EXTENSION_MIME_MAP: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.ogv': 'video/ogg',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.flac': 'audio/flac',
+  '.aac': 'audio/aac',
+  '.m4a': 'audio/mp4',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.json': 'application/json',
+};
+
+export function inferMimeType(filename: string, providedMime?: string): string {
+  const cleanProvided = (providedMime ?? '').trim();
+  if (cleanProvided && cleanProvided !== 'application/octet-stream') {
+    return cleanProvided;
+  }
+  const ext = path.extname(filename).toLowerCase();
+  return EXTENSION_MIME_MAP[ext] ?? (cleanProvided || 'application/octet-stream');
+}
+
 export class AssetStore {
   readonly backend: 'gcs' | 'local';
   readonly bucketName?: string;
@@ -285,7 +317,7 @@ export class AssetStore {
     const meta: AssetMetadata = {
       id,
       filename: input.filename,
-      mimeType: input.mimeType || 'application/octet-stream',
+      mimeType: inferMimeType(input.filename, input.mimeType),
       sizeBytes,
       sha256,
       category: input.category.trim() || 'general',
@@ -539,6 +571,24 @@ export class AssetStore {
       chunkCount,
       base64: chunkBuffer.toString('base64'),
     };
+  }
+
+  createAssetReadStream(id: string, start?: number, end?: number): NodeJS.ReadableStream {
+    assertValidId(id);
+    if (this.backend === 'local') {
+      const blobPath = this.resolveLocalAssetPath(`${id}.bin`);
+      if (start !== undefined && end !== undefined) {
+        return fs.createReadStream(blobPath, { start, end });
+      }
+      return fs.createReadStream(blobPath);
+    }
+
+    if (!this.bucket) throw new Error('GCS bucket not initialized');
+    const file = this.bucket.file(this.blobObjectKey(id));
+    if (start !== undefined && end !== undefined) {
+      return file.createReadStream({ start, end });
+    }
+    return file.createReadStream();
   }
 
   async readAdminAuthRecord(): Promise<AdminAuthRecord | null> {

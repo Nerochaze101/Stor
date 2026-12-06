@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Copy, HardDrive, Layers, Pencil, RefreshCw, Search, Trash2, FileUp } from 'lucide-react';
+import { Check, Copy, Film, HardDrive, Layers, Pencil, Play, RefreshCw, Search, Trash2, FileUp } from 'lucide-react';
 import type { AssetItem, AuthMode, AuthStatusResponse, StoreStats } from '../types';
-import { formatBytes, formatDate } from '../utils/format';
+import { formatBytes, formatDate, isVideoAsset } from '../utils/format';
 import { AdminAuthGate } from './AdminAuthGate';
 import { DeleteConfirmModal, EditMetadataModal, ReplaceFileModal } from './AssetModals';
 import { UploadQueuePanel } from './UploadQueuePanel';
+import { VideoPlayerModal } from './VideoPlayerModal';
 
 interface AdminPageProps {
   token: string | null;
@@ -24,6 +25,7 @@ export function AdminPage({ token, onTokenChange }: AdminPageProps) {
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const [playingAsset, setPlayingAsset] = useState<AssetItem | null>(null);
   const [editingAsset, setEditingAsset] = useState<AssetItem | null>(null);
   const [replacingAsset, setReplacingAsset] = useState<AssetItem | null>(null);
   const [deletingAsset, setDeletingAsset] = useState<AssetItem | null>(null);
@@ -83,6 +85,24 @@ export function AdminPage({ token, onTokenChange }: AdminPageProps) {
     }
   }, [token, fetchAssets]);
 
+  useEffect(() => {
+    if (!token) return;
+    const interval = window.setInterval(() => {
+      if (
+        document.visibilityState === 'visible' &&
+        !playingAsset &&
+        !editingAsset &&
+        !replacingAsset &&
+        !deletingAsset
+      ) {
+        fetchAssets();
+      }
+    }, 15000);
+    return () => window.clearInterval(interval);
+  }, [token, playingAsset, editingAsset, replacingAsset, deletingAsset, fetchAssets]);
+
+  const videoAssets = useMemo(() => assets.filter((a) => isVideoAsset(a)), [assets]);
+
   const categories = useMemo(() => {
     const set = new Set<string>();
     for (const a of assets) {
@@ -94,7 +114,9 @@ export function AdminPage({ token, onTokenChange }: AdminPageProps) {
   const filteredAssets = useMemo(() => {
     const q = search.trim().toLowerCase();
     return assets.filter((a) => {
-      if (categoryFilter !== 'all' && a.category !== categoryFilter) {
+      if (categoryFilter === '__videos__') {
+        if (!isVideoAsset(a)) return false;
+      } else if (categoryFilter !== 'all' && a.category !== categoryFilter) {
         return false;
       }
       if (!q) return true;
@@ -194,6 +216,46 @@ export function AdminPage({ token, onTokenChange }: AdminPageProps) {
         }}
       />
 
+      {videoAssets.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2">
+              <Film className="h-4 w-4 text-blue-700" aria-hidden="true" />
+              <h2 className="text-lg font-semibold text-slate-900">Videos Ready to Play</h2>
+            </div>
+            <p className="text-xs text-slate-500">
+              {videoAssets.length} {videoAssets.length === 1 ? 'video' : 'videos'} in store · auto-refreshes every 15s
+            </p>
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {videoAssets.slice(0, 6).map((video) => (
+              <div
+                key={video.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-slate-900">{video.filename}</p>
+                  <p className="mt-0.5 truncate text-xs text-slate-500">
+                    <span className="font-mono tabular-nums">{formatBytes(video.sizeBytes)}</span>
+                    <span aria-hidden="true"> · </span>
+                    <span>{formatDate(video.createdAt)}</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPlayingAsset(video)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  Play
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -226,6 +288,7 @@ export function AdminPage({ token, onTokenChange }: AdminPageProps) {
               className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-700 focus:outline-none"
             >
               <option value="all">All categories</option>
+              {videoAssets.length > 0 && <option value="__videos__">Videos only ({videoAssets.length})</option>}
               {categories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
@@ -330,6 +393,16 @@ export function AdminPage({ token, onTokenChange }: AdminPageProps) {
 
                       <td className="py-3.5 pl-4 text-right align-top whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {isVideoAsset(asset) && (
+                            <button
+                              type="button"
+                              onClick={() => setPlayingAsset(asset)}
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-blue-700 px-2.5 text-xs font-semibold text-white hover:bg-blue-800 cursor-pointer"
+                            >
+                              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                              Play
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setEditingAsset(asset)}
@@ -400,7 +473,17 @@ export function AdminPage({ token, onTokenChange }: AdminPageProps) {
                     <p className="mt-1 text-xs text-slate-500">{asset.description}</p>
                   )}
 
-                  <div className="mt-3 grid grid-cols-3 gap-2">
+                  <div className={`mt-3 grid gap-2 ${isVideoAsset(asset) ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                    {isVideoAsset(asset) && (
+                      <button
+                        type="button"
+                        onClick={() => setPlayingAsset(asset)}
+                        className="col-span-2 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3 text-xs font-semibold text-white hover:bg-blue-800 cursor-pointer"
+                      >
+                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                        Play Video
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setEditingAsset(asset)}
@@ -420,7 +503,9 @@ export function AdminPage({ token, onTokenChange }: AdminPageProps) {
                     <button
                       type="button"
                       onClick={() => setDeletingAsset(asset)}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
+                      className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer ${
+                        isVideoAsset(asset) ? 'col-span-2' : ''
+                      }`}
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       Delete
@@ -432,6 +517,14 @@ export function AdminPage({ token, onTokenChange }: AdminPageProps) {
           </>
         )}
       </section>
+
+      {playingAsset && (
+        <VideoPlayerModal
+          asset={playingAsset}
+          token={token}
+          onClose={() => setPlayingAsset(null)}
+        />
+      )}
 
       {editingAsset && (
         <EditMetadataModal

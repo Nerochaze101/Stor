@@ -1,13 +1,17 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import multer from 'multer';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createAdminRouter } from './server/adminRoutes.ts';
 import { constantTimeStringEqual } from './server/auth.ts';
 import { createMcpServer } from './server/mcp.ts';
 import { AssetStore } from './server/storage.ts';
-import { CHUNK_SIZE } from './server/types.ts';
+import { CHUNK_SIZE, computeChunkCount } from './server/types.ts';
+import { McpUploadManager } from './server/uploadSessions.ts';
 
 function resolveMaxUploadMb(): number {
   const raw = Number(process.env.MAX_UPLOAD_MB);
@@ -27,13 +31,41 @@ function setMcpCorsHeaders(res: Response): void {
   res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, Mcp-Protocol-Version');
 }
 
+function parseTagsInput(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    return raw
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
 export async function startServer(): Promise<void> {
   const port = Number(process.env.PORT) || 3000;
   const maxUploadMb = resolveMaxUploadMb();
+  const maxUploadBytes = maxUploadMb * 1024 * 1024;
   const mcpSecret = (process.env.MCP_SECRET ?? '').trim();
 
   const store = new AssetStore();
   await store.init();
+  const uploadManager = new McpUploadManager(maxUploadMb);
+
+  const artifactUploadDir = path.join(os.tmpdir(), 'asset-store-artifact-uploads');
+  fs.mkdirSync(artifactUploadDir, { recursive: true });
+  const artifactUpload = multer({
+    storage: multer.diskStorage({
+      destination: (_req, _file, cb) => cb(null, artifactUploadDir),
+      filename: (_req, _file, cb) => cb(null, `${crypto.randomUUID()}.upload`),
+    }),
+    limits: {
+      fileSize: maxUploadBytes,
+      files: 1,
+    },
+  });
 
   const app = express();
   app.set('trust proxy', 1);
@@ -54,7 +86,7 @@ export async function startServer(): Promise<void> {
       return;
     }
 
-    const mcpServer = createMcpServer(store);
+    const mcpServer = createMcpServer(store, uploadManager);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     });
@@ -82,6 +114,61 @@ export async function startServer(): Promise<void> {
     }
   };
 
+  const handleDirectArtifactUpload = (req: Request, res: Response): void => {
+    setMcpCorsHeaders(res);
+    artifactUpload.single('file')(req, res, async (uploadErr: unknown) => {
+      const tempPath = req.file?.path;
+      try {
+        if (uploadErr) {
+          if (uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE') {
+            res.status(413).json({ error: `File exceeds maximum upload limit of ${maxUploadMb} MB` });
+            return;
+          }
+          res.status(400).json({ error: uploadErr instanceof Error ? uploadErr.message : 'Upload failed' });
+          return;
+        }
+        if (!req.file) {
+          res.status(400).json({ error: 'No file provided in multipart field "file"' });
+          return;
+        }
+
+        const originalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
+        const filename =
+          typeof req.body?.filename === 'string' && req.body.filename.trim()
+            ? req.body.filename.trim()
+            : originalName || 'rendered-video.mp4';
+
+        const category = typeof req.body?.category === 'string' && req.body.category.trim()
+          ? req.body.category.trim()
+          : 'video';
+        const tags = parseTagsInput(req.body?.tags);
+        const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+
+        const created = await store.createAsset({
+          tempFilePath: req.file.path,
+          filename,
+          mimeType: req.file.mimetype || 'application/octet-stream',
+          category,
+          tags,
+          description,
+        });
+
+        res.status(201).json({
+          asset: {
+            ...created,
+            chunkCount: computeChunkCount(created.sizeBytes),
+          },
+        });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to save uploaded file' });
+      } finally {
+        if (tempPath) {
+          await fs.promises.rm(tempPath, { force: true }).catch(() => {});
+        }
+      }
+    });
+  };
+
   if (mcpSecret) {
     app.options('/mcp', (_req: Request, res: Response) => {
       setMcpCorsHeaders(res);
@@ -93,6 +180,33 @@ export async function startServer(): Promise<void> {
       res.status(401).json({
         error: 'MCP secret path segment required: use /mcp/<secret>',
       });
+    });
+
+    app.options('/mcp/upload', (_req: Request, res: Response) => {
+      setMcpCorsHeaders(res);
+      res.status(204).end();
+    });
+
+    app.post('/mcp/upload', (_req: Request, res: Response) => {
+      setMcpCorsHeaders(res);
+      res.status(401).json({
+        error: 'MCP secret path segment required: use /mcp/<secret>/upload',
+      });
+    });
+
+    app.options('/mcp/:secret/upload', (_req: Request, res: Response) => {
+      setMcpCorsHeaders(res);
+      res.status(204).end();
+    });
+
+    app.post('/mcp/:secret/upload', (req: Request, res: Response) => {
+      setMcpCorsHeaders(res);
+      const candidate = String(req.params.secret ?? '');
+      if (!constantTimeStringEqual(candidate, mcpSecret)) {
+        res.status(403).json({ error: 'Invalid MCP secret' });
+        return;
+      }
+      handleDirectArtifactUpload(req, res);
     });
 
     app.options('/mcp/:secret', (_req: Request, res: Response) => {
@@ -110,6 +224,11 @@ export async function startServer(): Promise<void> {
       await handleMcpRequest(req, res);
     });
   } else {
+    app.options('/mcp/upload', (_req: Request, res: Response) => {
+      setMcpCorsHeaders(res);
+      res.status(204).end();
+    });
+    app.post('/mcp/upload', handleDirectArtifactUpload);
     app.all('/mcp', handleMcpRequest);
   }
 

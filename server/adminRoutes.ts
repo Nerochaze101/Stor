@@ -8,8 +8,10 @@ import {
   claimAdminPassword,
   getAuthMode,
   issueAdminToken,
+  issueStreamToken,
   requireAdminAuth,
   verifyAdminPassword,
+  verifyStreamToken,
 } from './auth.ts';
 import type { AssetStore } from './storage.ts';
 import { CHUNK_SIZE, computeChunkCount } from './types.ts';
@@ -167,6 +169,123 @@ export function createAdminRouter(store: AssetStore, maxUploadMb: number): Route
       }
     }
   );
+
+  router.post('/assets/:id/stream-token', requireAdminAuth, async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '');
+      const meta = await store.getAssetMetadata(id);
+      if (!meta) {
+        res.status(404).json({ error: `Asset not found: ${id}` });
+        return;
+      }
+      const st = issueStreamToken(id);
+      const encodedId = encodeURIComponent(id);
+      const encodedToken = encodeURIComponent(st);
+      res.json({
+        streamUrl: `/api/admin/assets/${encodedId}/stream?st=${encodedToken}`,
+        downloadUrl: `/api/admin/assets/${encodedId}/stream?st=${encodedToken}&download=1`,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to create stream URL' });
+    }
+  });
+
+  router.get('/assets/:id/stream', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '');
+      const token = typeof req.query.st === 'string' ? req.query.st : '';
+      if (!token || !verifyStreamToken(token, id)) {
+        res.status(401).json({ error: 'Invalid or expired stream token' });
+        return;
+      }
+
+      const meta = await store.getAssetMetadata(id);
+      if (!meta) {
+        res.status(404).json({ error: `Asset not found: ${id}` });
+        return;
+      }
+
+      const totalSize = meta.sizeBytes;
+      const safeFilename = meta.filename.replace(/["\r\n\\]/g, '_');
+
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      if (req.query.download === '1') {
+        res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+      } else {
+        res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
+      }
+
+      if (totalSize === 0) {
+        res.status(200).setHeader('Content-Length', '0').end();
+        return;
+      }
+
+      const rangeHeader = req.headers.range;
+      if (rangeHeader) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+        if (!match) {
+          res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
+          return;
+        }
+
+        const startStr = match[1];
+        const endStr = match[2];
+        let start = startStr ? Number.parseInt(startStr, 10) : 0;
+        let end = endStr ? Number.parseInt(endStr, 10) : totalSize - 1;
+
+        if (!startStr && endStr) {
+          const suffixLength = Number.parseInt(endStr, 10);
+          start = Math.max(0, totalSize - suffixLength);
+          end = totalSize - 1;
+        }
+
+        if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= totalSize || end < start) {
+          res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
+          return;
+        }
+
+        end = Math.min(end, totalSize - 1);
+        const chunkLength = end - start + 1;
+
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+        res.setHeader('Content-Length', String(chunkLength));
+
+        const stream = store.createAssetReadStream(id, start, end);
+        res.on('close', () => {
+          if ('destroy' in stream && typeof stream.destroy === 'function') {
+            stream.destroy();
+          }
+        });
+        stream.on('error', () => {
+          if (!res.headersSent) res.status(500).end();
+          else res.end();
+        });
+        stream.pipe(res);
+        return;
+      }
+
+      res.status(200);
+      res.setHeader('Content-Length', String(totalSize));
+      const stream = store.createAssetReadStream(id);
+      res.on('close', () => {
+        if ('destroy' in stream && typeof stream.destroy === 'function') {
+          stream.destroy();
+        }
+      });
+      stream.on('error', () => {
+        if (!res.headersSent) res.status(500).end();
+        else res.end();
+      });
+      stream.pipe(res);
+    } catch (err) {
+      if (!res.headersSent) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Stream failed' });
+      }
+    }
+  });
 
   router.patch('/assets/:id', requireAdminAuth, async (req: Request, res: Response) => {
     try {
