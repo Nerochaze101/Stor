@@ -116,7 +116,7 @@ export function RulesPanel({ token, refreshTrigger, onRulesChanged }: RulesPanel
         setSelectedId(data.rule.id);
         setFilename(data.rule.filename);
       }
-      setStatusMessage('Rules saved and synced to Claude MCP instructions and get_rules.');
+      setStatusMessage('Rules saved and synced to Claude, ChatGPT, and all MCP/OpenAPI clients.');
       onRulesChanged();
     } catch {
       setError('Network error while saving rules');
@@ -137,7 +137,7 @@ export function RulesPanel({ token, refreshTrigger, onRulesChanged }: RulesPanel
     const formData = new FormData();
     formData.append('category', 'rules');
     formData.append('tags', 'ai-rules');
-    formData.append('description', 'Active AI rules enforced via MCP instructions and get_rules');
+    formData.append('description', 'Active AI rules enforced via MCP instructions, get_rules, and /api/ai/rules');
     formData.append('file', file);
 
     try {
@@ -153,7 +153,7 @@ export function RulesPanel({ token, refreshTrigger, onRulesChanged }: RulesPanel
       }
       setSelectedId(data.asset.id);
       await loadRules();
-      setStatusMessage(`Uploaded "${file.name}" and synced to Claude MCP instructions.`);
+      setStatusMessage(`Uploaded "${file.name}" and synced to all AI clients (Claude, ChatGPT, MCP & REST).`);
       onRulesChanged();
     } catch {
       setError('Network error while uploading rules file');
@@ -168,12 +168,12 @@ export function RulesPanel({ token, refreshTrigger, onRulesChanged }: RulesPanel
         <div>
           <div className="flex items-center gap-2">
             <BookOpen className="h-4 w-4 text-blue-700" aria-hidden="true" />
-            <h2 className="text-lg font-semibold text-slate-900">AI Rules for Claude</h2>
+            <h2 className="text-lg font-semibold text-slate-900">AI Rules &amp; Instructions</h2>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
             {rules.length === 0
-              ? 'No active rules yet · upload a rules file or write rules below to enforce them on Claude'
-              : `${rules.length} active ${rules.length === 1 ? 'rule file' : 'rule files'} · sent automatically in MCP instructions and get_rules`}
+              ? 'No active rules yet · upload a rules file or write rules below to enforce them on Claude, ChatGPT, and all AI tools'
+              : `${rules.length} active ${rules.length === 1 ? 'rule file' : 'rule files'} · synced automatically to MCP instructions, get_rules, and /api/ai/rules`}
           </p>
         </div>
 
@@ -262,7 +262,8 @@ export function RulesPanel({ token, refreshTrigger, onRulesChanged }: RulesPanel
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-slate-500">
           Any asset with category <span className="font-mono text-slate-700">rules</span> is automatically delivered to
-          Claude on connect and via <span className="font-mono text-slate-700">get_rules</span>.
+          Claude, ChatGPT, and other AIs via <span className="font-mono text-slate-700">get_rules</span> and{' '}
+          <span className="font-mono text-slate-700">GET /api/ai/rules</span>.
         </p>
         <button
           type="button"

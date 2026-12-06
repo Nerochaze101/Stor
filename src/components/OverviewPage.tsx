@@ -11,11 +11,13 @@ interface OverviewPageProps {
 
 export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPageProps) {
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedOpenApi, setCopiedOpenApi] = useState(false);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const connectorUrl = info?.mcpSecretRequired
     ? `${origin}/mcp/<MCP_SECRET>`
     : `${origin}/mcp`;
+  const openApiUrl = `${origin}/openapi.json`;
 
   const handleCopyUrl = async () => {
     try {
@@ -27,19 +29,29 @@ export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPagePro
     }
   };
 
+  const handleCopyOpenApi = async () => {
+    try {
+      await navigator.clipboard.writeText(openApiUrl);
+      setCopiedOpenApi(true);
+      setTimeout(() => setCopiedOpenApi(false), 2000);
+    } catch {
+      // Clipboard blocked in some iframe contexts
+    }
+  };
+
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
       <section className="grid gap-8 lg:grid-cols-12 lg:items-stretch">
         <div className="lg:col-span-7 flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
           <div>
-            <p className="text-sm font-medium text-blue-700">Streamable HTTP MCP Asset Store</p>
+            <p className="text-sm font-medium text-blue-700">Universal AI &amp; MCP Asset Store</p>
             <h1 className="mt-3 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl [text-wrap:balance]">
-              Chunked binary asset delivery for Claude
+              Chunked binary asset delivery for AI
             </h1>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-slate-600">
-              Store 3D models, textures, audio stems, and reference images in Google Cloud Storage or local disk.
-              Claude discovers assets via read-only tools and streams 768 KiB base64 chunks via byte-range reads to
-              reassemble files in the browser.
+              Store 3D models, textures, audio stems, reference images, and project rules in Google Cloud Storage or
+              local disk. Works with Claude, ChatGPT (MCP &amp; Custom GPT Actions), Cursor, and custom agents via 768 KiB
+              chunk streaming and video upload-back.
             </p>
           </div>
 
@@ -66,56 +78,101 @@ export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPagePro
           className="lg:col-span-5 flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 sm:p-8"
         >
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">Claude Custom Connector URL</h2>
+            <h2 className="text-lg font-semibold text-slate-900">Connect Claude, ChatGPT &amp; Any AI</h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              Paste this endpoint into Claude under Settings, Connectors, Add custom connector.
+              Use the MCP URL for Claude, ChatGPT MCP, or Cursor—or import the OpenAPI URL into ChatGPT Custom GPT
+              Actions.
             </p>
 
-            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <code className="block truncate font-mono text-xs text-slate-800 sm:text-sm">
-                  {connectorUrl}
-                </code>
-                <button
-                  type="button"
-                  onClick={handleCopyUrl}
-                  aria-label="Copy connector URL"
-                  className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {copiedUrl ? (
-                    <>
-                      <Check className="mr-1.5 h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                      Copy
-                    </>
-                  )}
-                </button>
+            <div className="mt-4 space-y-3">
+              <div>
+                <p className="mb-1 text-xs font-medium text-slate-600">
+                  MCP Server URL (Claude · ChatGPT MCP · Cursor)
+                </p>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <code className="block truncate font-mono text-xs text-slate-800">
+                      {connectorUrl}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={handleCopyUrl}
+                      aria-label="Copy MCP connector URL"
+                      className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {copiedUrl ? (
+                        <>
+                          <Check className="mr-1.5 h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-1 text-xs font-medium text-slate-600">
+                  OpenAPI 3.1 Schema (ChatGPT Custom GPT Actions)
+                </p>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <code className="block truncate font-mono text-xs text-slate-800">
+                      {openApiUrl}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={handleCopyOpenApi}
+                      aria-label="Copy OpenAPI schema URL"
+                      className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {copiedOpenApi ? (
+                        <>
+                          <Check className="mr-1.5 h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
             {info?.mcpSecretRequired ? (
               <p className="mt-3 text-xs leading-relaxed text-amber-800">
-                Shared secret protection is active. Replace <span className="font-mono">&lt;MCP_SECRET&gt;</span> with
-                your configured <span className="font-mono">MCP_SECRET</span> environment value.
+                Shared secret protection is active. Claude uses <span className="font-mono">/mcp/&lt;MCP_SECRET&gt;</span>
+                ; ChatGPT Actions and Bearer MCP clients use{' '}
+                <span className="font-mono">Authorization: Bearer &lt;MCP_SECRET&gt;</span>.
               </p>
             ) : (
               <p className="mt-3 text-xs leading-relaxed text-slate-500">
-                Optional: set <span className="font-mono">MCP_SECRET</span> in Cloud Run to require a secret path
-                segment (<span className="font-mono">/mcp/&lt;secret&gt;</span>).
+                Optional: set <span className="font-mono">MCP_SECRET</span> in your server environment to protect both
+                MCP (<span className="font-mono">/mcp/&lt;secret&gt;</span> or Bearer) and OpenAPI (
+                <span className="font-mono">/api/ai/*</span>) routes.
               </p>
             )}
           </div>
 
           <div className="mt-6 border-t border-slate-100 pt-4 text-xs text-slate-500">
-            <div className="flex items-center justify-between">
-              <span>Transport</span>
+            <div className="flex items-center justify-between gap-2">
+              <span>MCP Transport</span>
               <span className="font-mono text-slate-700">Streamable HTTP (POST · GET · DELETE)</span>
             </div>
-            <div className="mt-2 flex items-center justify-between">
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <span>REST / OpenAPI</span>
+              <span className="font-mono text-slate-700">GET /openapi.json · /api/ai/*</span>
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-2">
               <span>Health Endpoint</span>
               <span className="font-mono text-slate-700">GET /healthz</span>
             </div>
@@ -170,9 +227,9 @@ export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPagePro
 
       <section id="tools" className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between">
-          <h2 className="text-xl font-semibold text-slate-900">MCP Tools</h2>
+          <h2 className="text-xl font-semibold text-slate-900">AI Tools &amp; OpenAPI Endpoints</h2>
           <p className="text-xs text-slate-500">
-            Read-only asset streaming plus chunked upload tools to send videos back to Admin
+            Available via MCP tools and OpenAPI REST endpoints (/api/ai/*) for Claude, ChatGPT, and other AIs
           </p>
         </div>
 
@@ -180,11 +237,13 @@ export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPagePro
           <div className="py-4 first:pt-0">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h3 className="font-mono text-sm font-semibold text-slate-900">get_rules · get_text_asset</h3>
-              <span className="text-xs text-slate-500">Enforced project rules &amp; plain-text reader</span>
+              <span className="text-xs text-slate-500">
+                GET /api/ai/rules · GET /api/ai/assets/:id/text
+              </span>
             </div>
             <p className="mt-1.5 text-sm text-slate-600">
-              Delivers active project rules (and embeds them in MCP server instructions) so Claude follows your exact
-              guidelines before generating scenes or videos.
+              Delivers active project rules (and embeds them in MCP server instructions) so Claude, ChatGPT, and other
+              AI tools follow your exact guidelines before generating scenes or videos.
             </p>
           </div>
 
@@ -192,7 +251,7 @@ export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPagePro
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h3 className="font-mono text-sm font-semibold text-slate-900">list_assets</h3>
               <span className="text-xs text-slate-500">
-                category · tag · search · limit (default 50) · cursor
+                GET /api/ai/assets · category · tag · search · limit (default 50) · cursor
               </span>
             </div>
             <p className="mt-1.5 text-sm text-slate-600">
@@ -204,7 +263,7 @@ export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPagePro
           <div className="py-4">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h3 className="font-mono text-sm font-semibold text-slate-900">get_asset_info</h3>
-              <span className="text-xs text-slate-500">id</span>
+              <span className="text-xs text-slate-500">GET /api/ai/assets/:id</span>
             </div>
             <p className="mt-1.5 text-sm text-slate-600">
               Returns the complete metadata record and chunk count for a single asset.
@@ -214,11 +273,11 @@ export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPagePro
           <div className="py-4">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h3 className="font-mono text-sm font-semibold text-slate-900">get_chunk</h3>
-              <span className="text-xs text-slate-500">id · index (0-based integer)</span>
+              <span className="text-xs text-slate-500">GET /api/ai/assets/:id/chunks/:index (0-based integer)</span>
             </div>
             <p className="mt-1.5 text-sm text-slate-600">
               Reads a 786,432-byte range directly from storage and returns base64 text (~1 MiB per response) for
-              browser-side reassembly.
+              client or browser reassembly.
             </p>
           </div>
 
@@ -227,24 +286,24 @@ export function OverviewPage({ info, loading, onNavigateAdmin }: OverviewPagePro
               <h3 className="font-mono text-sm font-semibold text-slate-900">
                 start_upload · upload_chunk · finish_upload
               </h3>
-              <span className="text-xs text-slate-500">filename · mimeType · category · tags · description</span>
+              <span className="text-xs text-slate-500">POST /api/ai/uploads/start · chunks/:index · finish</span>
             </div>
             <p className="mt-1.5 text-sm text-slate-600">
-              Uploads generated videos or large files from Claude back into storage in chunks so they appear in the
-              Admin Dashboard ready to play.
+              Uploads generated videos or large files from Claude, ChatGPT, or an AI-built web app back into storage
+              in chunks so they appear in the Admin Dashboard ready to play.
             </p>
           </div>
 
           <div className="py-4 last:pb-0">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h3 className="font-mono text-sm font-semibold text-slate-900">
-                save_asset / POST /mcp/upload
+                save_asset · POST /api/ai/assets · POST /mcp/upload
               </h3>
               <span className="text-xs text-slate-500">Single-call base64 or multipart FormData video upload</span>
             </div>
             <p className="mt-1.5 text-sm text-slate-600">
-              Saves smaller videos in one MCP tool call via base64, or accepts direct multipart video uploads from a
-              Claude-generated web page.
+              Saves smaller videos in one call via base64, or accepts direct multipart video uploads from any
+              AI-generated web page.
             </p>
           </div>
         </div>

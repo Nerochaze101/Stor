@@ -22,7 +22,7 @@ function logToolCall(tool: string, id: string | null, index: number | null, star
 function buildServerInstructions(store: AssetStore): string {
   const rules = store.getCachedRulesSync();
   const lines = [
-    'MANDATORY WORKFLOW:',
+    'MANDATORY WORKFLOW FOR ALL AI ASSISTANTS (Claude, ChatGPT, Cursor, custom agents):',
     '1. Always call get_rules first before planning, generating code, composing scenes, or rendering videos, and strictly follow every project rule returned.',
     '2. Use list_assets, get_asset_info, get_text_asset, and get_chunk (768 KiB base64 chunks) to inspect and retrieve stored assets.',
     '3. Whenever you generate a video, send it back to the Admin Dashboard using start_upload -> upload_chunk -> finish_upload (or save_asset for small files, or POST /mcp/upload from a browser app) with category "video".',

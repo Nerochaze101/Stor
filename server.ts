@@ -7,6 +7,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import multer from 'multer';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createAdminRouter } from './server/adminRoutes.ts';
+import { buildOpenApiSpec, createAiRouter, extractBearerOrSecretHeader } from './server/aiRoutes.ts';
 import { constantTimeStringEqual } from './server/auth.ts';
 import { createMcpServer } from './server/mcp.ts';
 import { AssetStore } from './server/storage.ts';
@@ -177,10 +178,15 @@ export async function startServer(): Promise<void> {
       res.status(204).end();
     });
 
-    app.all('/mcp', (_req: Request, res: Response) => {
+    app.all('/mcp', async (req: Request, res: Response) => {
       setMcpCorsHeaders(res);
+      const bearer = extractBearerOrSecretHeader(req);
+      if (bearer && constantTimeStringEqual(bearer, mcpSecret)) {
+        await handleMcpRequest(req, res);
+        return;
+      }
       res.status(401).json({
-        error: 'MCP secret path segment required: use /mcp/<secret>',
+        error: 'MCP secret required: use /mcp/<secret> or Authorization: Bearer <secret>',
       });
     });
 
@@ -189,10 +195,15 @@ export async function startServer(): Promise<void> {
       res.status(204).end();
     });
 
-    app.post('/mcp/upload', (_req: Request, res: Response) => {
+    app.post('/mcp/upload', (req: Request, res: Response) => {
       setMcpCorsHeaders(res);
+      const bearer = extractBearerOrSecretHeader(req);
+      if (bearer && constantTimeStringEqual(bearer, mcpSecret)) {
+        handleDirectArtifactUpload(req, res);
+        return;
+      }
       res.status(401).json({
-        error: 'MCP secret path segment required: use /mcp/<secret>/upload',
+        error: 'MCP secret required: use /mcp/<secret>/upload or Authorization: Bearer <secret>',
       });
     });
 
@@ -267,6 +278,22 @@ export async function startServer(): Promise<void> {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load store info' });
     }
   });
+
+  app.options('/openapi.json', (_req: Request, res: Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.status(204).end();
+  });
+
+  app.get('/openapi.json', (req: Request, res: Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    const proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() || req.protocol;
+    const host = req.get('host') || `localhost:${port}`;
+    const baseUrl = `${proto}://${host}`;
+    res.json(buildOpenApiSpec(baseUrl, Boolean(mcpSecret)));
+  });
+
+  app.use('/api/ai', createAiRouter(store, uploadManager, mcpSecret));
 
   app.use('/api/admin', createAdminRouter(store, maxUploadMb));
 
